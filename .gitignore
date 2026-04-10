@@ -1,0 +1,25 @@
+# Xcode
+*.xcuserstate
+*.xcuserdatad
+*.xcuserdatad/xcdebugger
+*.xcuserdatad/xcsettings
+xcuserdata
+DerivedData
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Build
+build/
+*.build/
+
+# Swift Package Manager
+.swiftpm/
+Packages.xcconfig
+*.xcodeproj/

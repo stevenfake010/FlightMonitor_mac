@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100%; height:100%; background:#F2F3F7; overflow:hidden; }
+#map { width:100%; height:100%; display:block; }
+.province { fill:#DDE3F0; stroke:#fff; stroke-width:0.6; }
+.city-dot  { cursor:pointer; }
+.city-label {
+  font-family:-apple-system,"PingFang SC",sans-serif;
+  pointer-events:none; text-anchor:middle;
+  paint-order:stroke; stroke:#fff; stroke-width:2.5; stroke-linejoin:round;
+}
+#legend {
+  position:fixed; bottom:14px; right:14px;
+  background:rgba(255,255,255,0.93); border-radius:10px;
+  padding:10px 14px; font-family:-apple-system,"PingFang SC",sans-serif;
+  font-size:12px; color:#3C3C43; box-shadow:0 2px 10px rgba(0,0,0,0.10);
+  line-height:2; pointer-events:none;
+}
+.lr { display:flex; align-items:center; gap:7px; }
+.ld { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+#tip {
+  position:fixed; background:rgba(28,28,30,0.88); color:#fff;
+  font-family:-apple-system,"PingFang SC",sans-serif; font-size:12px;
+  padding:5px 10px; border-radius:6px; pointer-events:none;
+  display:none; white-space:nowrap; z-index:99;
+}
+</style>
+</head>
+<body>
+<svg id="map"></svg>
+<div id="legend">
+  <div class="lr"><div class="ld" style="background:#4F6EF7"></div><span>出发城市</span></div>
+  <div class="lr"><div class="ld" style="background:#F5A623"></div><span>往返均有票</span></div>
+  <div class="lr"><div class="ld" style="background:#34C759"></div><span>仅去程有票</span></div>
+</div>
+<div id="tip"></div>
+
+<script>
+// ── 城市坐标（WGS-84）
+const CITIES={
+  "北京":[116.41,39.90],"上海":[121.47,31.23],"天津":[117.36,39.34],
+  "重庆":[106.55,29.56],"广州":[113.26,23.13],"深圳":[114.06,22.54],
+  "成都":[104.07,30.57],"杭州":[120.15,30.27],"武汉":[114.31,30.59],
+  "西安":[108.94,34.34],"南京":[118.80,32.06],"厦门":[118.09,24.48],
+  "青岛":[120.38,36.07],"昆明":[102.71,25.05],"三亚":[109.51,18.25],
+  "海口":[110.20,20.04],"大连":[121.61,38.91],"沈阳":[123.43,41.81],
+  "哈尔滨":[126.53,45.80],"长春":[125.32,43.82],"济南":[117.12,36.65],
+  "郑州":[113.63,34.75],"长沙":[112.94,28.23],"福州":[119.30,26.07],
+  "贵阳":[106.63,26.65],"乌鲁木齐":[87.62,43.83],"拉萨":[91.10,29.65],
+  "呼和浩特":[111.75,40.84],"宁波":[121.54,29.87],"温州":[120.70,27.99],
+  "无锡":[120.31,31.49],"太原":[112.55,37.87],"石家庄":[114.51,38.04],
+  "合肥":[117.23,31.82],"南昌":[115.86,28.68],"南宁":[108.37,22.82],
+  "桂林":[110.29,25.27],"兰州":[103.83,36.06],"银川":[106.23,38.49],
+  "西宁":[101.78,36.62],"烟台":[121.39,37.54],"威海":[122.12,37.51],
+  "珠海":[113.58,22.27],"佛山":[113.12,23.02],"东莞":[113.75,23.02],
+  "潍坊":[119.16,36.72],"临沂":[118.36,35.10],"徐州":[117.28,34.20],
+  "苏州":[120.59,31.30],"常州":[119.97,31.77],"绵阳":[104.68,31.47],
+  "宜宾":[104.64,28.75],"遵义":[106.93,27.73],"丽江":[100.23,26.87],
+  "大理":[100.27,25.61],"西双版纳":[100.80,22.01],"张家界":[110.48,29.12],
+  "黄山":[118.34,29.71],"九寨沟":[103.92,33.26],"格尔木":[94.90,36.40],
+  "玉树":[97.01,32.99],"喀什":[75.99,39.47],"和田":[79.93,37.11],
+  "敦煌":[94.66,40.14],"嘉峪关":[98.29,39.77],"榆林":[109.74,38.29],
+  "延安":[109.49,36.60],"汉中":[107.03,33.07],"安康":[109.03,32.69],
+  "庆阳":[107.64,35.71],"张掖":[100.45,38.93],"金昌":[102.19,38.52],
+  "天水":[105.72,34.58],"德令哈":[97.37,37.37],"中卫":[105.20,37.52],
+  "固原":[106.28,36.02],"吐鲁番":[89.19,42.95],"哈密":[93.52,42.82],
+  "库尔勒":[86.15,41.76],"伊宁":[81.32,43.91],"克拉玛依":[84.87,45.60],
+  "塔城":[82.97,46.75],"阿勒泰":[88.14,47.85],"昌都":[97.17,31.14],
+  "林芝":[94.36,29.65],"日喀则":[88.89,29.27],"阿里":[80.11,32.50],
+  "迪庆":[99.71,27.83],"保山":[99.16,25.12],"德宏":[98.58,24.44],
+  "文山":[104.24,23.37],"普洱":[100.97,22.83],"昭通":[103.72,27.34],
+  "临沧":[100.09,23.89],"腾冲":[98.50,25.03],"铜仁":[109.19,27.73],
+  "毕节":[105.30,27.30],"安顺":[105.93,26.25],"赤峰":[118.96,42.27],
+  "通辽":[122.27,43.61],"锡林浩特":[116.07,43.95],"满洲里":[117.44,49.60],
+  "二连浩特":[111.97,43.65],"朝阳":[120.45,41.55],"丹东":[124.38,40.00],
+  "锦州":[121.13,41.10],"营口":[122.23,40.67],"鞍山":[122.99,41.11],
+  "延边":[129.51,42.89],"牡丹江":[129.63,44.55],"佳木斯":[130.37,46.80],
+  "齐齐哈尔":[123.92,47.35],"伊春":[128.89,47.73],"黑河":[127.48,50.25],
+  "漠河":[122.52,52.97],"泉州":[118.68,24.87],"漳州":[117.65,24.52],
+  "武夷山":[117.99,27.76],"龙岩":[117.02,25.08],"三明":[117.64,26.27],
+  "南通":[120.89,31.98],"扬州":[119.41,32.39],"盐城":[120.16,33.35],
+  "淮安":[119.02,33.55],"连云港":[119.22,34.60],"南阳":[112.53,32.99],
+  "信阳":[114.09,32.13],"洛阳":[112.45,34.62],"宜昌":[111.29,30.69],
+  "恩施":[109.47,30.28],"襄阳":[112.12,32.00],"十堰":[110.80,32.63],
+  "常德":[111.70,29.04],"怀化":[109.96,27.55],"永州":[111.61,26.43],
+  "郴州":[113.02,25.77],"衡阳":[112.57,26.89],"邵阳":[111.47,27.24],
+  "岳阳":[113.13,29.36],"湛江":[110.36,21.27],"梅州":[116.12,24.28],
+  "惠州":[114.42,23.11],"韶关":[113.60,24.81],"汕头":[116.68,23.35],
+  "揭阳":[116.37,23.55],"柳州":[109.41,24.33],"北海":[109.12,21.48],
+  "百色":[106.62,23.90],"梧州":[111.32,23.47],"玉林":[110.18,22.65],
+  "琼海":[110.47,19.24],"西昌":[102.27,27.90],"泸州":[105.44,28.87],
+  "南充":[106.08,30.80],"达州":[107.49,31.21],"广元":[105.84,32.44],
+  "攀枝花":[101.72,26.58],"康定":[101.97,30.05],"稻城":[100.30,29.04],
+  "巴中":[106.75,31.87],"赣州":[114.93,25.83],"吉安":[114.98,27.11],
+  "宜春":[114.42,27.80],"景德镇":[117.18,29.27],"九江":[115.99,29.71],
+  "上饶":[117.97,28.45],"阜阳":[115.82,32.89],"安庆":[117.06,30.52],
+  "池州":[117.49,30.67],"芜湖":[118.38,31.34],"舟山":[122.21,29.99],
+  "台州":[121.42,28.66],"衢州":[118.87,28.94],"金华":[119.65,29.08],
+  "嘉兴":[120.76,30.77],"丽水":[119.92,28.47]
+};
+
+// ── 等积圆柱投影（适合中国，不变形）
+// 用标准纬线 25° 和 47°（中国南北中值），cos 均值作缩放
+const φ1 = 25 * Math.PI / 180;
+const φ2 = 47 * Math.PI / 180;
+const cosφ = (Math.cos(φ1) + Math.cos(φ2)) / 2; // ≈ 0.797
+
+// 中国边界（经纬度）
+const LON0 = 73, LON1 = 135.5;
+const LAT0 = 17, LAT1 = 53.5;
+
+// 根据当前画布尺寸计算投影参数
+function makeProjection(W, H) {
+  const PAD = 20;
+  const dLon = LON1 - LON0;
+  const dLat = LAT1 - LAT0;
+  // 按 cosφ 修正经度方向缩放，使宽高比正确
+  const scaleByW = (W - PAD * 2) / dLon;
+  const scaleByH = (H - PAD * 2) / (dLat * cosφ); // 纬度需用 cosφ 修正
+
+  // 取较小者保证地图完整显示
+  const scale = Math.min(scaleByW, scaleByH / cosφ * cosφ,
+                         scaleByW, (H - PAD * 2) / dLat);
+
+  // 居中偏移
+  const mapW = dLon * scale;
+  const mapH = dLat * scale * cosφ;
+  const offX = (W - mapW) / 2;
+  const offY = (H - mapH) / 2;
+
+  return function project(lon, lat) {
+    const x = offX + (lon - LON0) * scale;
+    const y = offY + (LAT1 - lat) * scale * cosφ;
+    return [x, y];
+  };
+}
+
+// ── 状态
+let oriCity = '', bothWayCities = [], availCities = [];
+let geoData = null;  // 缓存 GeoJSON，避免重复请求
+let svg, provG, dotsG, project;
+
+function updateCities(ori, both, avail) {
+  oriCity = ori; bothWayCities = both; availCities = avail;
+  renderDots();
+}
+
+// ── 完整渲染（只在尺寸变化或首次加载时调用）
+function render() {
+  const W = window.innerWidth, H = window.innerHeight;
+  project = makeProjection(W, H);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  // 清空
+  provG.innerHTML = '';
+
+  if (geoData) {
+    for (const feature of geoData.features) {
+      const d = featureToPath(feature, project);
+      if (!d) continue;
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('class', 'province');
+      path.setAttribute('d', d);
+      provG.appendChild(path);
+    }
+  }
+
+  renderDots();
+}
+
+function ringToPath(ring, proj) {
+  return ring.map((pt, i) => {
+    const [x, y] = proj(pt[0], pt[1]);
+    return (i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}`
+                    : `L${x.toFixed(1)},${y.toFixed(1)}`);
+  }).join('') + 'Z';
+}
+
+function featureToPath(feature, proj) {
+  const geo = feature.geometry;
+  if (!geo) return '';
+  if (geo.type === 'Polygon')
+    return geo.coordinates.map(r => ringToPath(r, proj)).join(' ');
+  if (geo.type === 'MultiPolygon')
+    return geo.coordinates.map(poly => poly.map(r => ringToPath(r, proj)).join(' ')).join(' ');
+  return '';
+}
+
+function renderDots() {
+  if (!dotsG || !project) return;
+  dotsG.innerHTML = '';
+  const tip = document.getElementById('tip');
+
+  const items = [];
+  if (oriCity && CITIES[oriCity]) items.push({name:oriCity, kind:'origin'});
+  for (const c of bothWayCities) if (CITIES[c] && c!==oriCity) items.push({name:c,kind:'both'});
+  for (const c of availCities)   if (CITIES[c] && c!==oriCity) items.push({name:c,kind:'avail'});
+
+  for (const city of items) {
+    const [lon, lat] = CITIES[city.name];
+    const [cx, cy]   = project(lon, lat);
+
+    let color, r, showLabel;
+    if      (city.kind==='origin'){ color='#4F6EF7'; r=8;   showLabel=true;  }
+    else if (city.kind==='both')  { color='#F5A623'; r=7;   showLabel=true;  }
+    else                          { color='#34C759'; r=4.5; showLabel=false; }
+
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','city-dot');
+
+    // 光晕
+    const glow = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    glow.setAttribute('cx',cx); glow.setAttribute('cy',cy);
+    glow.setAttribute('r',r+5); glow.setAttribute('fill',color);
+    glow.setAttribute('opacity','0.15');
+    g.appendChild(glow);
+
+    // 实心点
+    const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx',cx); dot.setAttribute('cy',cy); dot.setAttribute('r',r);
+    dot.setAttribute('fill',color);
+    dot.setAttribute('stroke','#fff');
+    dot.setAttribute('stroke-width', city.kind==='origin' ? '2' : '1.2');
+    g.appendChild(dot);
+
+    // 标签
+    if (showLabel) {
+      const text = document.createElementNS('http://www.w3.org/2000/svg','text');
+      text.setAttribute('x',cx); text.setAttribute('y', cy - r - 5);
+      text.setAttribute('class','city-label');
+      text.setAttribute('fill',color);
+      text.setAttribute('font-size', city.kind==='origin' ? '11' : '10');
+      text.setAttribute('font-weight','700');
+      text.textContent = city.name;
+      g.appendChild(text);
+    }
+
+    // Tooltip
+    g.addEventListener('mouseenter', e=>{
+      let lbl = city.name;
+      if      (city.kind==='both')  lbl += '  ↩ 往返有票';
+      else if (city.kind==='avail') lbl += '  ✈ 去程有票';
+      else                          lbl += '  📍 出发城市';
+      tip.textContent = lbl; tip.style.display='block';
+      tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY-8)+'px';
+    });
+    g.addEventListener('mousemove', e=>{
+      tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY-8)+'px';
+    });
+    g.addEventListener('mouseleave',()=>{ tip.style.display='none'; });
+    dotsG.appendChild(g);
+  }
+}
+
+// ── 初始化
+async function init() {
+  svg  = document.getElementById('map');
+  provG = document.createElementNS('http://www.w3.org/2000/svg','g'); provG.id='provinces';
+  dotsG = document.createElementNS('http://www.w3.org/2000/svg','g'); dotsG.id='dots';
+  svg.appendChild(provG); svg.appendChild(dotsG);
+
+  // 加载 GeoJSON（只加载一次，缓存到 geoData）
+  try {
+    const resp = await fetch('https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json');
+    geoData = await resp.json();
+  } catch(e) {
+    const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t.setAttribute('text-anchor','middle'); t.setAttribute('fill','#8E8E93');
+    t.setAttribute('font-size','13'); t.textContent='地图加载失败（需要网络）';
+    provG.appendChild(t);
+  }
+
+  render();
+}
+
+// resize：只重新计算投影 + 更新路径，不重新 fetch
+let resizeTimer;
+window.addEventListener('resize', ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(render, 100);
+});
+
+init();
+</script>
+</body>
+</html>
